@@ -25,4 +25,6 @@ public interface IDocumentRepository
     Task<int> GetNextVersionNumberAsync(Guid documentId, CancellationToken ct = default);
     Task AddVersionAsync(Guid documentId, byte[] content, Guid userId, CancellationToken ct = default);
     Task TrimVersionsAsync(Guid documentId, int keep, CancellationToken ct = default);
+    Task<IReadOnlyList<DocumentVersion>> GetVersionsAsync(Guid documentId, CancellationToken ct = default);
+    Task<DocumentVersion?> GetVersionAsync(Guid versionId, CancellationToken ct = default);
 }

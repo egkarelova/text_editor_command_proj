@@ -25,6 +25,10 @@ public sealed class DocumentService : IDocumentService
     public async Task<Document> CreateNewAsync(
         Guid userId, string title, DocumentFormat format, CancellationToken ct = default)
     {
+        if (_currentUser.UserId != userId)
+            throw new InvalidOperationException(
+                $"UserId ({userId}) не совпадает с текущим пользователем ({_currentUser.UserId}).");
+
         var doc = new Document(
             Id: Guid.NewGuid(),
             UserId: userId,
@@ -37,6 +41,13 @@ public sealed class DocumentService : IDocumentService
             IsShared: _currentUser.IsGuest);   // гостевые — общие (видны всем)
 
         return await _repository.AddAsync(doc, Array.Empty<byte>(), ct);
+    }
+
+    public async Task<string> GenerateUniqueTitleAsync(
+    Guid userId, string baseTitle, CancellationToken ct = default)
+    {
+        var accessible = await _repository.GetAccessibleAsync(userId, ct);
+        return TitleGenerator.GenerateUnique(baseTitle, accessible.Select(x => x.Title));
     }
 
     public async Task<Document?> OpenAsync(Guid documentId, CancellationToken ct = default)
@@ -78,4 +89,34 @@ public sealed class DocumentService : IDocumentService
 
     public Task DeleteAsync(Guid documentId, CancellationToken ct = default)
         => _repository.DeleteAsync(documentId, ct);
+
+    public Task<IReadOnlyList<DocumentVersion>> GetVersionsAsync(
+    Guid documentId, CancellationToken ct = default)
+    => _repository.GetVersionsAsync(documentId, ct);
+
+    public async Task<byte[]?> GetVersionContentAsync(
+        Guid versionId, CancellationToken ct = default)
+    {
+        var v = await _repository.GetVersionAsync(versionId, ct);
+        return v?.Content;
+    }
+
+    public async Task<byte[]?> RestoreVersionAsync(
+        Guid documentId, Guid versionId, Guid userId, CancellationToken ct = default)
+    {
+        var version = await _repository.GetVersionAsync(versionId, ct);
+        if (version?.Content is null) return null;
+
+        // 1. Сохраняем текущее содержимое как версию — восстановление можно отменить
+        var current = await _repository.GetContentAsync(documentId, ct);
+        if (current is { Length: > 0 })
+        {
+            await _repository.AddVersionAsync(documentId, current, userId, ct);
+            await _repository.TrimVersionsAsync(documentId, keep: KeepVersions, ct);
+        }
+
+        // 2. Перезаписываем актуальное содержимое старым
+        await _repository.UpdateContentAsync(documentId, version.Content, ct);
+        return version.Content;
+    }
 }

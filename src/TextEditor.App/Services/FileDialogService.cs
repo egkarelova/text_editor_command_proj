@@ -21,7 +21,9 @@ public sealed class FileDialogService : IFileDialogService
             Filter = includeTxt
                 ? "Rich Text (*.rtf)|*.rtf|Текстовый файл (*.txt)|*.txt"
                 : "Rich Text (*.rtf)|*.rtf",
-            DefaultExt = ".rtf"
+            DefaultExt = ".rtf",
+            AddExtension = true,
+            OverwritePrompt = true            
         };
         return dialog.ShowDialog() == true ? dialog.FileName : null;
     }
@@ -38,10 +40,8 @@ public sealed class FileDialogService : IFileDialogService
 
 
     public Guid? PickDocument(IReadOnlyList<Document> documents)
-    => documents.Count > 0 ? documents[0].Id : null;
-    //public Guid? PickDocument(IReadOnlyList<Document> documents)
-    //{
-    //    var picker = new Views.DocumentPickerWindow(documents);
-    //    return picker.ShowDialog() == true ? picker.SelectedDocumentId : null;
-    //}
+    {
+        var picker = new Views.DocumentPickerWindow(documents);
+        return picker.ShowDialog() == true ? picker.SelectedDocumentId : null;
+    }
 }

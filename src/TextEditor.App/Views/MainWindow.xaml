@@ -6,6 +6,14 @@
         Title="Text Editor"
         Height="700" Width="1000"
         WindowStartupLocation="CenterScreen">
+    <Window.InputBindings>
+        <KeyBinding Key="N" Modifiers="Ctrl"       Command="{Binding NewCommand}"/>
+        <KeyBinding Key="O" Modifiers="Ctrl"       Command="{Binding OpenCommand}"/>
+        <KeyBinding Key="S" Modifiers="Ctrl"       Command="{Binding SaveCommand}"/>
+        <KeyBinding Key="E" Modifiers="Ctrl"       Command="{Binding ExportCommand}"/>
+        <KeyBinding Key="S" Modifiers="Ctrl+Shift" Command="{Binding SaveAsCommand}"/>
+        <KeyBinding Key="H" Modifiers="Ctrl"       Command="{Binding ShowHistoryCommand}"/>
+    </Window.InputBindings>
     <DockPanel>
         <Menu DockPanel.Dock="Top">
             <MenuItem Header="_File">
@@ -14,6 +22,9 @@
                 <Separator/>
                 <MenuItem Header="_Save"    Command="{Binding SaveCommand}"   InputGestureText="Ctrl+S"/>
                 <MenuItem Header="Save _As" Command="{Binding SaveAsCommand}" InputGestureText="Ctrl+Shift+S"/>
+                <MenuItem Header="Экспорт" Command="{Binding ExportCommand}" InputGestureText="Ctrl+E"/>
+                <MenuItem Header="История версий" Command="{Binding ShowHistoryCommand}"
+          InputGestureText="Ctrl+H"/>
                 <Separator/>
                 <MenuItem Header="E_xit" Command="{Binding ExitCommand}"/>
             </MenuItem>
@@ -44,6 +55,12 @@
                 <Button Content="New"     Command="{Binding NewCommand}"/>
                 <Button Content="Open"    Command="{Binding OpenCommand}"/>
                 <Button Content="Save"    Command="{Binding SaveCommand}"/>
+                <Button Content="Save As" Command="{Binding SaveAsCommand}"/>
+                <Separator/>
+                <TextBlock Text="Имя:" VerticalAlignment="Center" Margin="4,0"/>
+                <TextBox Text="{Binding Editor.DocumentTitle,
+                    UpdateSourceTrigger=PropertyChanged}"
+                    Width="220" VerticalContentAlignment="Center"/>
                 <Separator/>
                 <ToggleButton Content="B" FontWeight="Bold"      
                               Command="EditingCommands.ToggleBold"      

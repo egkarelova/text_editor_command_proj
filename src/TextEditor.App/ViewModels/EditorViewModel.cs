@@ -88,4 +88,27 @@ public partial class EditorViewModel : ViewModelBase
         }
         return baseDoc with { Title = DocumentTitle, UpdatedAt = DateTimeOffset.UtcNow };
     }
+
+    public void ForceClearCurrentDocumentId()
+    {
+        CurrentDocument = null;
+    }
+
+    public string GetFirstLineOfText(int maxLength = 40)
+    {
+        if (DocumentContent is null or { Length: 0 }) return string.Empty;
+
+        var doc = new FlowDocument();
+        using var ms = new MemoryStream(DocumentContent);
+        new TextRange(doc.ContentStart, doc.ContentEnd).Load(ms, DataFormats.XamlPackage);
+
+        var text = new TextRange(doc.ContentStart, doc.ContentEnd).Text.Trim();
+        var firstLine = text
+            .Split('\n', '\r')
+            .FirstOrDefault(l => !string.IsNullOrWhiteSpace(l))?
+            .Trim() ?? string.Empty;
+
+        return firstLine.Length > maxLength ? firstLine[..maxLength] : firstLine;
+    }
+
 }

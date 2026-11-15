@@ -11,4 +11,7 @@
     <File Path="SettingsRepositoryTests.cs" />
     <File Path="UserRepositoryTests.cs" />
   </Folder>
+  <Folder Name="/tests/Services/">
+    <File Path="TitleGeneratorTests.cs" />
+  </Folder>
 </Solution>

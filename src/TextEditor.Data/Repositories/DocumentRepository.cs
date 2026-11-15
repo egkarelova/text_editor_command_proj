@@ -227,4 +227,35 @@ public sealed class DocumentRepository : IDocumentRepository
             throw new InvalidOperationException(
                 $"Содержимое превышает лимит {MaxContentBytes} байт (фактически: {content.Length}).");
     }
+
+    public async Task<IReadOnlyList<DocumentVersion>> GetVersionsAsync(
+    Guid documentId, CancellationToken ct = default)
+    {
+        var items = await _db.DocumentVersions
+            .AsNoTracking()
+            .Where(x => x.DocumentId == documentId)
+            .OrderByDescending(x => x.VersionNumber)
+            .Select(x => new { x.Id, x.DocumentId, x.VersionNumber, x.ByteSize, x.CreatedAt, x.CreatedBy })
+            .ToListAsync(ct);
+
+        return items.Select(x => new DocumentVersion(
+            Id: x.Id,
+            DocumentId: x.DocumentId,
+            VersionNumber: x.VersionNumber,
+            ByteSize: x.ByteSize,
+            CreatedAt: ParseDate(x.CreatedAt),
+            CreatedBy: x.CreatedBy)).ToList();
+    }
+
+    public async Task<DocumentVersion?> GetVersionAsync(Guid versionId, CancellationToken ct = default)
+    {
+        var e = await _db.DocumentVersions
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == versionId, ct);
+        if (e is null) return null;
+
+        return new DocumentVersion(
+            e.Id, e.DocumentId, e.VersionNumber, e.ByteSize,
+            ParseDate(e.CreatedAt), e.CreatedBy, e.Content);
+    }
 }

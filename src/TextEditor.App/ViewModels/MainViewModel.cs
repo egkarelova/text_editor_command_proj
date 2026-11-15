@@ -35,6 +35,16 @@ public partial class MainViewModel : ViewModelBase
         _themes = themes;
         _currentUser = currentUser;
         Editor = editor;
+        Editor.PropertyChanged += OnEditorPropertyChanged;
+    }
+
+    private void OnEditorPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(EditorViewModel.IsDirty)
+                           or nameof(EditorViewModel.CurrentDocumentId))
+        {
+            SaveCommand.NotifyCanExecuteChanged();
+        }
     }
 
     [ObservableProperty]
@@ -47,14 +57,25 @@ public partial class MainViewModel : ViewModelBase
     {
         if (!await ConfirmDiscardChangesAsync()) return;
 
-        var doc = await _documents.CreateNewAsync(
-            _currentUser.UserId,
-            title: "Без названия",
-            format: DocumentFormat.Txt);
+        var title = await _documents.GenerateUniqueTitleAsync(
+            _currentUser.UserId, "Без названия");
+
+        var doc = new Document(
+            Id: Guid.NewGuid(),
+            UserId: _currentUser.UserId,
+            Title: title,
+            Format: DocumentFormat.Rtf,
+            CreatedAt: DateTimeOffset.UtcNow,
+            UpdatedAt: DateTimeOffset.UtcNow,
+            LastOpenedAt: null,
+            IsFavorite: false,
+            IsShared: _currentUser.IsGuest);
 
         Editor.LoadDocument(doc, Array.Empty<byte>());
-        StatusText = $"Создан: {doc.Title}";
+        Editor.ForceClearCurrentDocumentId();   // Save создаст запись в БД
+        StatusText = $"Новый документ: {title}";
     }
+
 
     [RelayCommand]
     private async Task OpenAsync()
@@ -82,6 +103,13 @@ public partial class MainViewModel : ViewModelBase
             return;
         }
 
+        if (doc.UserId != _currentUser.UserId && !doc.IsShared)
+        {
+            MessageBox.Show("Нет доступа к этому документу.",
+                "Доступ запрещён", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
         var content = await _documents.GetContentAsync(doc.Id) ?? Array.Empty<byte>();
         Editor.LoadDocument(doc, content);
         StatusText = $"Открыт: {doc.Title}";
@@ -100,33 +128,73 @@ public partial class MainViewModel : ViewModelBase
         StatusText = $"Сохранено: {Editor.DocumentTitle}";
     }
 
-    private bool CanSave() => Editor.IsDirty && Editor.CurrentDocumentId is not null;
+    private bool CanSave() => Editor.IsDirty;
 
     [RelayCommand]
     private async Task SaveAsAsync()
     {
-        var hasImages = Editor.ContainsImages();
-        var path = _dialogs.PickSavePath(Editor.DocumentTitle, includeTxt: !hasImages);
-        if (path is null) return;
-
-        var format = DetectFormat(path);
-        var content = Editor.DocumentContent ?? Array.Empty<byte>();
-
-        // 1. Экспорт наружу (.rtf/.txt)
-        await _format.ExportAsync(content, path, format);
-
-        // 2. Если документ ещё не в БД — создаём запись
-        if (Editor.CurrentDocumentId is null)
+        try
         {
-            var title = Path.GetFileNameWithoutExtension(path);
-            var created = await _documents.CreateNewAsync(_currentUser.UserId, title, format);
-            Editor.LoadDocument(created, content);
-        }
+            System.Diagnostics.Debug.WriteLine($"[SaveAs] Content length: {Editor.DocumentContent?.Length ?? -1}");
+            System.Diagnostics.Debug.WriteLine($"[SaveAs] CurrentDocumentId: {Editor.CurrentDocumentId}");
 
-        // 3. Сохраняем содержимое в БД
-        await PersistCurrentAsync();
-        Editor.MarkSaved(Editor.CurrentDocument!);
-        StatusText = $"Сохранено как: {Path.GetFileName(path)}";
+            var hasImages = Editor.ContainsImages();
+            var path = _dialogs.PickSavePath(Editor.DocumentTitle, includeTxt: !hasImages);
+            System.Diagnostics.Debug.WriteLine($"[SaveAs] Picked path: {path ?? "null"}");
+            if (path is null) return;
+
+            var format = DetectFormat(path);
+            var content = Editor.DocumentContent ?? Array.Empty<byte>();
+            await _format.ExportAsync(content, path, format);
+            System.Diagnostics.Debug.WriteLine($"[SaveAs] Export OK");
+
+            if (Editor.CurrentDocumentId is null)
+            {
+                var title = Path.GetFileNameWithoutExtension(path);
+                if (Editor.DocumentTitle.StartsWith("Без названия", StringComparison.OrdinalIgnoreCase))
+                {
+                    var fromText = Editor.GetFirstLineOfText();
+                    if (!string.IsNullOrWhiteSpace(fromText))
+                        Editor.DocumentTitle = await _documents.GenerateUniqueTitleAsync(
+                            _currentUser.UserId, fromText);
+                }
+                var created = await _documents.CreateNewAsync(_currentUser.UserId, title, format);
+                Editor.LoadDocument(created, content);
+                System.Diagnostics.Debug.WriteLine($"[SaveAs] CreateNew OK: {created.Id}");
+            }
+
+            await PersistCurrentAsync();
+            Editor.MarkSaved(Editor.CurrentDocument!);
+            StatusText = $"Сохранено как: {Path.GetFileName(path)}";
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[SaveAs] ERROR: {ex}");
+            MessageBox.Show($"Ошибка при сохранении: {ex.Message}",
+                "Save As", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private string? _lastExportPath;
+
+    private async Task SaveToFileAsync(string path, DocumentFormat format)
+    {
+        var content = Editor.DocumentContent ?? Array.Empty<byte>();
+        await _format.ExportAsync(content, path, format);
+        _lastExportPath = path;
+    }
+
+    [RelayCommand]
+    private async Task ExportAsync()
+    {
+        if (string.IsNullOrEmpty(_lastExportPath))
+        {
+            await SaveAsAsync();   // первый раз — диалог
+            return;
+        }
+        var format = DetectFormat(_lastExportPath);
+        await SaveToFileAsync(_lastExportPath, format);
+        StatusText = $"Экспортировано: {Path.GetFileName(_lastExportPath)}";
     }
 
     [RelayCommand]
@@ -181,6 +249,41 @@ public partial class MainViewModel : ViewModelBase
             return !Editor.IsDirty;   // если Save отменили — не продолжаем
         }
         return true;
+    }
+
+    [RelayCommand]
+    private async Task ShowHistoryAsync()
+    {
+        if (Editor.CurrentDocumentId is null)
+        {
+            MessageBox.Show(
+                "Сначала сохраните документ, чтобы у него появилась история версий.",
+                "История версий", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var versions = await _documents.GetVersionsAsync(Editor.CurrentDocumentId.Value);
+        if (versions.Count == 0)
+        {
+            MessageBox.Show(
+                "История версий пуста. Она появится после следующего сохранения.",
+                "История версий", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var window = new Views.VersionHistoryWindow(
+            Editor.CurrentDocumentId.Value,
+            _documents,
+            _currentUser.UserId)
+        {
+            Owner = Application.Current.MainWindow
+        };
+
+        if (window.ShowDialog() == true && window.RestoredContent is not null)
+        {
+            Editor.LoadDocument(Editor.CurrentDocument!, window.RestoredContent);
+            StatusText = "Версия восстановлена";
+        }
     }
 
     private static DocumentFormat DetectFormat(string path)

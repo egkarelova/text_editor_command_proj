@@ -51,7 +51,7 @@ public partial class App : Application
         // ---- Core services (Scoped, зависят от репозиториев) ----
         builder.Services.AddScoped<IDocumentService, DocumentService>();
         builder.Services.AddScoped<IAuthService, AuthService>();
-        // builder.Services.AddScoped<ISettingsService, SettingsService>(); // когда будет реализация
+        builder.Services.AddScoped<ISettingsService, SettingsService>();
 
         // ---- Singletons ----
         builder.Services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
@@ -88,7 +88,10 @@ public partial class App : Application
         }
 
         // Главное окно
-        sp.GetRequiredService<MainWindow>().Show();
+        var mainWindow = sp.GetRequiredService<MainWindow>();
+        Application.Current.MainWindow = mainWindow;
+        mainWindow.Closed += (_, _) => Shutdown();
+        mainWindow.Show();
     }
 
     private async void Application_Exit(object sender, ExitEventArgs e)
